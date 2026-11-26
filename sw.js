@@ -1,4 +1,4 @@
-const CACHE = "prompter-studio-v3";
+const CACHE = "prompter-studio-v4";
 const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", event => {
