@@ -81,25 +81,30 @@ There is no required build step or package installation for the current static a
 ## 4. Scrolling speed: issue and repair (26 November 2026)
 
 ### What the user reported
-The old slider used a direct 10–180 CSS-pixels-per-second scale. The user found speeds below 60 effectively too slow to notice, while 60 and above were too fast to read comfortably. The old linear scale offered poor practical control in the user's preferred reading range.
+The old slider used a direct 10–180 CSS-pixels-per-second scale. On the user's phone, settings below 60 appeared nearly stationary, while 60 and above felt too fast to read comfortably.
 
-### What changed
-The slider is now a 1–100 comfort control rather than exposing raw CSS pixels/second. It maps to a calibrated, visible movement range:
+### Root cause identified
+The animation loop added `speed × frameDelta` directly to `scrollTop` on every animation frame. At a 60 Hz display, a setting of 30 px/s requests about 0.5 CSS pixels per frame. Some mobile browser/layout combinations can quantize or round those fractional scroll offsets, effectively discarding part of the requested movement on each frame. This disproportionately harms lower speed settings.
 
-`effective px/s = round((8 + control × 0.22), 1)`
+### Correct fix
+The scroll loop now keeps a fractional-pixel accumulator (`state.scrollRemainder`):
+1. Calculate the exact movement for the elapsed frame time.
+2. Add the prior fractional remainder.
+3. Apply the whole-pixel portion to `scrollTop`.
+4. Carry the unused fraction into the next frame.
 
-- Control 1 → 8.2 px/s
-- Control 45 → 17.9 px/s
-- Control 60 → 21.2 px/s
-- Control 100 → 30.0 px/s
+This preserves the requested average pixels-per-second rate even when the browser only applies whole-pixel scroll offsets. The remainder is reset when a new scroll begins, the script is reset, or the end of the script is reached.
 
-The displayed setting shows both the control percentage and the effective px/s. The scrolling loop remains time-based using requestAnimationFrame and elapsed frame time, so movement is not intentionally tied to a fixed number of pixels per frame.
+### Current control
+- Slider range: 5–60 px/s, step 1.
+- Default: 30 px/s.
+- The label and live readout both show actual px/s.
+- The loop remains time-based using requestAnimationFrame and elapsed frame time, not a fixed movement per frame.
+- A user preference from the previous version is migrated from `speedControl` (if present) or `speed`, clamped to 5–60 px/s.
 
-### Existing settings migration
-The new `speedControl` setting is saved in localStorage. On first load after this update, if an older settings record has no `speedControl`, the old numeric `speed` value is treated as the initial comfort-slider value and clamped to 1–100. The app then calculates the new effective px/s from the new curve. This avoids carrying old 10–180 slider semantics into the new UI.
+### Verification still required
+The inline JavaScript parses successfully, and the accumulator algorithm preserves the fractional remainder mathematically. Physical validation on the user's phone is still required at 10, 20, 30, 40, 50, and 60 px/s, including pause/resume, reset, and end-of-script behavior. Do not claim that real-device scrolling has been tested until the user confirms it.
 
-### How to tune further
-If the user still finds the lowest range too slow, raise the lower bound in `speedFromControl()` (currently 8 px/s). If the maximum is too fast, lower the upper end (currently 30 px/s). Keep the control curve and the explanatory UI text in sync. Do not change the label to claim the slider value itself is px/s; it is a comfort percentage.
 
 ## 5. Data storage and privacy
 
@@ -136,7 +141,7 @@ The teleprompter text is a visual reading aid and is NOT composited into the sav
 - Vercel project ID: `prj_NyPCHY8RYk8Yhf5yiT3p2mu9P9vB`.
 - Vercel project dashboard: `https://vercel.com/el-trusts-projects/prompter`.
 
-The November 26 scrolling-speed change was committed to GitHub as `d6940c2e63145eb4ecee6ca408689ed9ab227cce`. The handoff document is being added as a separate commit after that change. Verify the latest Render and Vercel deployment commit SHAs before assuming both production aliases serve the same latest revision.
+The November 26 scrolling-speed repair was committed to GitHub as `c75345d0e2ea7433a71a38f773789c8c76861d3f`. The preceding slider-calibration experiment was superseded by this fractional-pixel accumulator fix. Verify the latest Render and Vercel deployment commit SHAs before assuming both production aliases serve the same latest revision.
 
 ## 8. Known limitations and areas for future QA
 
